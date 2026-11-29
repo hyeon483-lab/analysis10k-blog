@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { supabase } from './supabaseClient';
 import type { Post, PostCategory, QuickFact, FaqEntry, TocEntry } from '@/types/post';
 import { getIndustry, INDUSTRY_META, type Industry } from './industries';
@@ -21,6 +22,33 @@ interface PostRow {
 
 const SELECT_COLUMNS =
   'slug, ticker, company, category, title, excerpt, takeaway, quick_facts, faq, toc, content_html, sources, tags, published_at';
+
+/**
+ * Columns for listings (home, /posts, tags, industries, sitemap, RSS, related/prev-next).
+ * Deliberately excludes `content_html`, `sources`, `toc`, `faq`, `quick_facts` and `takeaway` — the
+ * article body is ~10 KB per post, so pulling it for every post on every page regeneration was the
+ * main source of Supabase egress. Only getPostBySlug() loads the full row.
+ */
+const LIST_COLUMNS = 'slug, ticker, company, category, title, excerpt, tags, published_at';
+
+type ListRow = Pick<PostRow, 'slug' | 'ticker' | 'company' | 'category' | 'title' | 'excerpt' | 'tags' | 'published_at'>;
+
+function listRowToPost(row: ListRow): Post {
+  return {
+    slug: row.slug,
+    ticker: row.ticker,
+    company: row.company,
+    category: row.category,
+    title: row.title,
+    excerpt: row.excerpt,
+    takeaway: '',
+    toc: [],
+    contentHtml: '',
+    sources: '',
+    tags: row.tags,
+    publishedAt: row.published_at,
+  };
+}
 
 /**
  * Normalizes Windows line endings to `\n`. `content_html` can pick up literal `\r\n`
@@ -62,10 +90,14 @@ async function staticPosts(): Promise<Post[]> {
   return [...POSTS].sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : a.publishedAt > b.publishedAt ? -1 : 0));
 }
 
-export async function getAllPosts(): Promise<Post[]> {
+/**
+ * Lightweight list of every published post (no article body). `cache()` dedupes repeat calls within
+ * one render (e.g. a post page asking for related, tag-related and prev/next posts).
+ */
+export const getAllPosts = cache(async (): Promise<Post[]> => {
   const { data, error } = await supabase
     .from('posts')
-    .select(SELECT_COLUMNS)
+    .select(LIST_COLUMNS)
     .eq('status', 'published')
     .order('published_at', { ascending: false });
 
@@ -73,10 +105,10 @@ export async function getAllPosts(): Promise<Post[]> {
     console.error('getAllPosts failed, using bundled content:', error.message);
     return staticPosts();
   }
-  return (data ?? []).map(rowToPost);
-}
+  return (data ?? []).map(listRowToPost);
+});
 
-export async function getPostBySlug(slug: string): Promise<Post | undefined> {
+export const getPostBySlug = cache(async (slug: string): Promise<Post | undefined> => {
   const { data, error } = await supabase
     .from('posts')
     .select(SELECT_COLUMNS)
@@ -90,18 +122,18 @@ export async function getPostBySlug(slug: string): Promise<Post | undefined> {
   }
   if (!data) return undefined;
   return rowToPost(data);
-}
+});
 
 export async function getRelatedPosts(post: Post): Promise<Post[]> {
   const { data, error } = await supabase
     .from('posts')
-    .select(SELECT_COLUMNS)
+    .select(LIST_COLUMNS)
     .eq('ticker', post.ticker)
     .eq('status', 'published')
     .neq('slug', post.slug);
 
   if (error) return (await staticPosts()).filter((p) => p.ticker === post.ticker && p.slug !== post.slug);
-  return (data ?? []).map(rowToPost);
+  return (data ?? []).map(listRowToPost);
 }
 
 /** Posts sharing at least one tag with `post`, from other companies — for cross-ticker discovery. */
