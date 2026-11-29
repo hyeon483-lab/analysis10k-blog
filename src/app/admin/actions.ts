@@ -125,6 +125,8 @@ export async function createPost(formData: FormData) {
 
   revalidatePath('/');
   revalidatePath('/posts');
+  revalidatePath('/tags');
+  revalidatePath('/industries');
   redirect('/admin/posts');
 }
 
@@ -158,6 +160,8 @@ export async function updatePost(id: string, formData: FormData) {
 
   revalidatePath('/');
   revalidatePath('/posts');
+  revalidatePath('/tags');
+  revalidatePath('/industries');
   revalidatePath(`/posts/${values.slug}`);
   redirect('/admin/posts');
 }
@@ -172,6 +176,8 @@ export async function deletePost(formData: FormData) {
 
   revalidatePath('/');
   revalidatePath('/posts');
+  revalidatePath('/tags');
+  revalidatePath('/industries');
   revalidatePath(`/posts/${slug}`);
   redirect('/admin/posts');
 }
